@@ -170,3 +170,23 @@ Bar("1", 42)
             (number))))))
   (element
     (command_line)))
+
+================================================================================
+macro delimited by a non-ASCII character
+================================================================================
+.PS
+define Circle é
+  circle rad 1 at 0,0
+é
+.PE
+
+--------------------------------------------------------------------------------
+(picture
+  (element
+    (command_line))
+  (element
+    (define
+      (macroname)
+      (balanced_text)))
+  (element
+    (command_line)))

@@ -29,9 +29,10 @@
  **************************************************************************/
 
 
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
-#include <ctype.h>
+#include <wctype.h>
 
 #include "tree_sitter/parser.h"
 #include "tree_sitter/alloc.h"
@@ -88,7 +89,7 @@ static int32_t until[] = { U'u', U'n', U't', U'i', U'l', 0 };
  */
 
 static bool scan_word(TSLexer *lexer, int32_t word[], bool skip) {
-  while (isblank(lexer->lookahead)) {
+  while (iswblank(lexer->lookahead)) {
     // FIXME: an escaped newline should also be skipped
     lexer->advance(lexer, skip);
   }
@@ -98,7 +99,7 @@ static bool scan_word(TSLexer *lexer, int32_t word[], bool skip) {
     if (lexer->eof(lexer)) return false;
 
     // Success if the complete word has been matched
-    if (word[i] == 0) return !isalnum(lexer->lookahead);
+    if (word[i] == 0) return !iswalnum(lexer->lookahead);
 
     // Fail if a letter does not match
     if (lexer->lookahead != word[i]) return false;
@@ -169,7 +170,7 @@ static bool open_delimiter(TSLexer *lexer, ScannerState *state, bool allow_macro
 
     switch (position) {
     case INITIAL_WHITESPACE:
-      if (isspace(lexer->lookahead)) {
+      if (iswspace(lexer->lookahead)) {
         // Skip whitespace
         lexer->advance(lexer, true);
         break;
@@ -187,7 +188,7 @@ static bool open_delimiter(TSLexer *lexer, ScannerState *state, bool allow_macro
         lexer->advance(lexer, false);
         return true;
       }
-      else if (isalpha(lexer->lookahead) && allow_macroname) {
+      else if (iswalpha(lexer->lookahead) && allow_macroname) {
         // Either a delimiting character or the first char of a macroname
         // if that is allowed; we remember the delimiter for later and mark
         // this as the end of the token.
@@ -210,7 +211,7 @@ static bool open_delimiter(TSLexer *lexer, ScannerState *state, bool allow_macro
       // Fall thru
 
     case MACRONAME:
-      if (isalnum(lexer->lookahead) || (lexer->lookahead == U'_')) {
+      if (iswalnum(lexer->lookahead) || (lexer->lookahead == U'_')) {
         // More alphanumeric characters could mean we see a macroname.
         lexer->advance(lexer, false);
         break;
@@ -221,7 +222,7 @@ static bool open_delimiter(TSLexer *lexer, ScannerState *state, bool allow_macro
       // Fall thru
 
     case UNTIL:
-      if (isblank(lexer->lookahead)) {
+      if (iswblank(lexer->lookahead)) {
         // Skip whitespace
         lexer->advance(lexer, false);
         break;
@@ -256,7 +257,7 @@ static bool close_delimiter(TSLexer *lexer, ScannerState *state) {
     // We are done if the end of file is reached
     if (lexer->eof(lexer)) return false;
 
-    if (isspace(lexer->lookahead)) {
+    if (iswspace(lexer->lookahead)) {
       // Skip whitespace
       lexer->advance(lexer, true);
     }
@@ -349,7 +350,7 @@ static bool data_table(TSLexer *lexer, ScannerState *state) {
     if (lexer->eof(lexer)) return false;
 
     if (!start_table) {
-      if (isblank(lexer->lookahead)) {
+      if (iswblank(lexer->lookahead)) {
         // Skip initial horizontal whitespace
         lexer->advance(lexer, true);
         continue;
@@ -383,7 +384,7 @@ static bool data_table(TSLexer *lexer, ScannerState *state) {
     else if (tag_match(lexer, &state->data_table_tag)) {
       // still trying to match the tag; nothing to do
     }
-    else if (isblank(lexer->lookahead)) {
+    else if (iswblank(lexer->lookahead)) {
       // ignore blanks
     }
     else {
@@ -418,7 +419,7 @@ static bool data_table_tag(TSLexer *lexer, ScannerState *state) {
       if (lexer->lookahead == U'"') {
         quote = AFTER_OPEN_QUOTE;
       }
-      else if (!isblank(lexer->lookahead)) {
+      else if (!iswblank(lexer->lookahead)) {
         return false;
       }
       break;
@@ -470,90 +471,67 @@ void tree_sitter_pic_external_scanner_destroy(void *payload) {
 
 unsigned tree_sitter_pic_external_scanner_serialize(void *payload, char *buffer) {
   ScannerState *state = (ScannerState*)payload;
-  unsigned length = 0;  // total size of the serialized data in bytes
-  unsigned objsiz;      // size of the current object to serialize
+  const size_t capacity = TREE_SITTER_SERIALIZATION_BUFFER_SIZE;
+  const size_t header_size = 2 * sizeof(uint32_t);
+  const size_t tag_size = state->data_table_tag.size;
+  const size_t delimiters_size = state->delimiters.size;
 
-  // Serialize the scanner state. To prevent serialization of each
-  // individual struct member we also include the bogus pointer to the
-  // array contents. The pointer will be reset when the object is
-  // deserialized (see below).
-  objsiz = sizeof(ScannerState);
-  length += objsiz;
+  if (tag_size > (capacity - header_size) / sizeof(int32_t)) return 0;
+  const size_t tag_bytes = tag_size * sizeof(int32_t);
+  if (delimiters_size > (capacity - header_size - tag_bytes) / sizeof(int32_t)) return 0;
+  const size_t delimiters_bytes = delimiters_size * sizeof(int32_t);
 
-  // Fail if the scanner state is too large
-  if (length > TREE_SITTER_SERIALIZATION_BUFFER_SIZE) return 0;
+  uint32_t serialized_tag_size = (uint32_t)tag_size;
+  uint32_t serialized_delimiters_size = (uint32_t)delimiters_size;
+  memcpy(buffer, &serialized_tag_size, sizeof(serialized_tag_size));
+  buffer += sizeof(serialized_tag_size);
+  memcpy(buffer, &serialized_delimiters_size, sizeof(serialized_delimiters_size));
+  buffer += sizeof(serialized_delimiters_size);
 
-  memcpy(buffer, state, objsiz);
-  buffer += objsiz;
-
-  // Serialize the array contents.
-  objsiz = state->data_table_tag.capacity * array_elem_size(&state->data_table_tag);
-  if (objsiz > 0) {
-    length += objsiz;
-
-    // Fail if the scanner state is too large
-    if (length > TREE_SITTER_SERIALIZATION_BUFFER_SIZE) return 0;
-
-    memcpy(buffer, state->data_table_tag.contents, objsiz);
-    buffer += objsiz;
+  if (tag_bytes > 0) {
+    memcpy(buffer, state->data_table_tag.contents, tag_bytes);
+    buffer += tag_bytes;
+  }
+  if (delimiters_bytes > 0) {
+    memcpy(buffer, state->delimiters.contents, delimiters_bytes);
   }
 
-  objsiz = state->delimiters.capacity * array_elem_size(&state->delimiters);
-  if (objsiz > 0) {
-    length += objsiz;
-
-    // Fail if the scanner state is too large
-    if (length > TREE_SITTER_SERIALIZATION_BUFFER_SIZE) return 0;
-
-    memcpy(buffer, state->delimiters.contents, objsiz);
-    buffer += objsiz;
-  }
-
-  return length;
+  return (unsigned)(header_size + tag_bytes + delimiters_bytes);
 }
 
 void tree_sitter_pic_external_scanner_deserialize(void *payload, const char *buffer, unsigned length) {
   ScannerState *state = (ScannerState*)payload;
-  unsigned objsiz;      // size of the current object to deserialize
+  const size_t header_size = 2 * sizeof(uint32_t);
+  uint32_t tag_size;
+  uint32_t delimiters_size;
 
-  // Initialize the structure since the deserialization function will
-  // sometimes also be called with length set to zero.
-  array_init(&state->data_table_tag);
-  array_init(&state->delimiters);
+  // Clear the arrays before restoring state so previous contents are freed
+  // or reused by array_reserve instead of being leaked.
+  array_clear(&state->data_table_tag);
+  array_clear(&state->delimiters);
 
-  // Deserialize the scanner state.
-  if (length >= sizeof(ScannerState)) {
-    objsiz = sizeof(ScannerState);
-    memcpy(payload, buffer, objsiz);
-    buffer += objsiz;
-    length -= objsiz;
+  if (!buffer || length < header_size) return;
 
-    // Check if the array contents need to be deserialized. In this case
-    // the contents pointer is invalid as is now contains the address of
-    // the contents when serialization has happened. So we need to allocate
-    // a new memory chunk and deserialize it there. The size and capacity
-    // elements are already defined correctly.
-    objsiz = state->data_table_tag.capacity * array_elem_size(&state->data_table_tag);
-    if ((length > 0) && (objsiz > 0)) {
-      state->data_table_tag.contents = ts_malloc(objsiz);
-      memcpy(state->data_table_tag.contents, buffer, objsiz);
-      buffer += objsiz;
-      length -= objsiz;
-    }
-    else {
-      array_init(&state->data_table_tag);
-    }
+  memcpy(&tag_size, buffer, sizeof(tag_size));
+  buffer += sizeof(tag_size);
+  memcpy(&delimiters_size, buffer, sizeof(delimiters_size));
+  buffer += sizeof(delimiters_size);
+  length -= (unsigned)header_size;
 
-    objsiz = state->delimiters.capacity * array_elem_size(&state->delimiters);
-    if ((length > 0) && (objsiz > 0)) {
-      state->delimiters.contents = ts_malloc(objsiz);
-      memcpy(state->delimiters.contents, buffer, objsiz);
-      buffer += objsiz;
-      length -= objsiz;
-    }
-    else {
-      array_init(&state->delimiters);
-    }
+  if ((size_t)tag_size > (size_t)length / sizeof(int32_t)) return;
+  const size_t tag_bytes = (size_t)tag_size * sizeof(int32_t);
+  if ((size_t)delimiters_size > ((size_t)length - tag_bytes) / sizeof(int32_t)) return;
+
+  if (tag_size > 0) {
+    array_reserve(&state->data_table_tag, tag_size);
+    memcpy(state->data_table_tag.contents, buffer, tag_bytes);
+    state->data_table_tag.size = tag_size;
+    buffer += tag_bytes;
+  }
+  if (delimiters_size > 0) {
+    array_reserve(&state->delimiters, delimiters_size);
+    memcpy(state->delimiters.contents, buffer, (size_t)delimiters_size * sizeof(int32_t));
+    state->delimiters.size = delimiters_size;
   }
 }
 
