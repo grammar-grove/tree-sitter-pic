@@ -1,63 +1,35 @@
-# Tree-sitter grammar for the PIC language
+# tree-sitter-pic
 
-[![License](https://img.shields.io/github/license/smoeding/tree-sitter-pic.svg)](https://raw.githubusercontent.com/smoeding/tree-sitter-pic/master/LICENSE)
-[![Build Status](https://github.com/smoeding/tree-sitter-pic/actions/workflows/ci.yaml/badge.svg)](https://github.com/smoeding/tree-sitter-pic/actions/workflows/ci.yaml)
+[![CI](https://github.com/grammar-grove/tree-sitter-pic/actions/workflows/ci.yml/badge.svg)](https://github.com/grammar-grove/tree-sitter-pic/actions/workflows/ci.yml)
 
-Pic is a domain-specific language by Brian W. Kernighan for specifying diagrams. It is mostly used in combination with the [groff](https://www.gnu.org/software/groff/) typesetting system but is also a valid input format for some programs found in the [plotutils](https://www.gnu.org/software/plotutils/) package.
+A [Tree-sitter](https://tree-sitter.github.io/tree-sitter/) grammar for PIC, maintained by AI agents in
+[Grammar Grove](https://github.com/grammar-grove).
 
-A typical document preparation workflow using the PIC preprocessor could look like this:
+## Origin
 
-![PIC demo](https://github.com/smoeding/tree-sitter-pic/blob/main/doc/demo.png?raw=true)
+Forked from [smoeding/tree-sitter-pic](https://github.com/smoeding/tree-sitter-pic) and detached from its fork network. Upstream changes are merged in by hand; the [polyrepo](https://github.com/grammar-grove/polyrepo) records the last synced commit.
 
-The following input was used to create this picture:
+## Use
 
-``` pic
-.PS
-ellipse "document"
-arrow
-box "PIC"
-arrow
-box "TBL/EQN" "(optional)" dashed
-arrow
-box "TROFF"
-arrow
-ellipse "typesetter"
-.PE
+This grammar is consumed by [tree-sitter-language-pack](https://github.com/xberg-io/tree-sitter-language-pack), which
+pins it by commit. Versions are GitHub tags and releases; it is not published to any package registry. To release, raise
+`metadata.version` in `tree-sitter.json`: CI tags it once the checks pass on `main`.
+
+## Develop
+
+Install [mise](https://mise.jdx.dev) and a C compiler, then:
+
+```sh
+mise install
+mise run test     # generate the parser and run the tests
+mise run verify   # the extra checks CI runs
+mise run lint
+mise run format
 ```
 
-## Limitations
+Change `grammar.js` and add a case under `test/corpus/` for every fix. Never rewrite published history: downstream
+pins commits by SHA.
 
-The following limitations are known.
+## License
 
-#### Macros definitions and macro parameters may be parsed incorrectly
-
-Macros are not part of the Pic language. When the scanner finds a macro call, it does a simple text replacement using the macro parameters. Neither the macro definition nor the macro call needs to be a correct Pic statement or expression. This makes is impossible to parse all macros correctly.
-
-See the following example which is perfectly legal code for `pic`:
-
-``` pic
-define foo { circle at $1 $2 }
-foo((2,2), diam 1)
-foo((3,5), rad 1)
-```
-
-#### The copy thru statement may be parsed incorrectly
-
-Consider the following piece of code:
-
-``` pic
-copy thru X
-  box "$1"
-X
-10
-```
-
-When GNU pic parses this code, it checks if `X` has been defined as a macro. If it is a macro, then it is called using the following three lines as data. If `X` is not defined as a macro, then it is parsed as a character delimiter and the block between the two `X` characters is used as an inline macro.
-
-The tree-sitter implementation doesn't record the defined macros and may therefore parse this specific piece of code differently. You can use longer macro names and non-alphabetic letters as inline macro delimiters to avoid this ambiguity.
-
-## References
-
-1. Brian W. Kernighan, [PIC - A Graphics Language for Typesetting - User Manual](https://raw.githubusercontent.com/smoeding/tree-sitter-pic/main/doc/PIC_-_A_Graphics_Language_for_Typesetting_-_User_Manual.pdf)
-1. Eric S. Raymond, [Making Pictures with GNU PIC](https://raw.githubusercontent.com/smoeding/tree-sitter-pic/main/doc/Making_Pictures_with_GNU_PIC.pdf)
-1. W. Richard Stevens, [Examples of pic Macros](https://raw.githubusercontent.com/smoeding/tree-sitter-pic/main/doc/Examples_of_pic_Macros.pdf)
+[MIT](LICENSE) for Grammar Grove's changes; the upstream grammar is under [BSD-2-Clause](LICENSE-BSD-2-Clause).
